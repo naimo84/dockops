@@ -381,6 +381,35 @@ func TestPhase12FinalizeOK(t *testing.T) {
 	}
 }
 
+// TestPhase12FinalizeOKTwoImages: the self stack runs two images (agent and
+// sidecar). Each record takes its own target digest, not the one digest of
+// the result file.
+func TestPhase12FinalizeOKTwoImages(t *testing.T) {
+	f := newFixture(t, updateRoot)
+	selfState(t, f, pendingRecord())
+	const sidecar = "ghcr.io/x/sidecar:latest"
+	st, _ := f.state.Get("dockops")
+	side := pendingRecord()
+	side.Service = "sidecar"
+	side.RemoteDigest, side.ApplyPendingDigest = "sha256:side", "sha256:side"
+	st.Images[sidecar] = side
+	if err := f.state.Set("dockops", st); err != nil {
+		t.Fatalf("state.Set() error = %v", err)
+	}
+	r := f.phase12Reconciler(f.compose, &fakeResolver{}, &recordingNotifier{}, nil, "dockops")
+	writeSelfResult(t, f, selfupdate.Result{Status: selfupdate.StatusOK, Digest: "sha256:side", At: time.Now().UTC()})
+
+	r.finalizeSelfUpdate(context.Background())
+
+	got, _ := f.state.Get("dockops")
+	if d := got.Images[applyImage].CurrentDigest; d != "sha256:new" {
+		t.Errorf("agent CurrentDigest = %q, want its own target sha256:new", d)
+	}
+	if d := got.Images[sidecar].CurrentDigest; d != "sha256:side" {
+		t.Errorf("sidecar CurrentDigest = %q, want sha256:side", d)
+	}
+}
+
 func TestPhase12FinalizeRolledBack(t *testing.T) {
 	f := newFixture(t, updateRoot)
 	selfState(t, f, pendingRecord())

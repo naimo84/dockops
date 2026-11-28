@@ -510,11 +510,12 @@ func (r *Reconciler) applySelfUpdateResult(ctx context.Context, project string, 
 		texts := make([]string, 0, len(refs))
 		for _, ref := range refs {
 			rec := recs[ref]
-			digest := res.Digest
+			// The record knows the digest it was applying. res.Digest is a
+			// single value for the whole stack: with two images (agent and
+			// sidecar) it named the other image's digest (2026-11-28).
+			digest := rec.ApplyPendingDigest
 			if digest == "" {
-				// A helper may omit the digest on success; the record knows
-				// which digest it was applying.
-				digest = rec.ApplyPendingDigest
+				digest = res.Digest
 			}
 			rec.CurrentDigest = digest
 			rec.UpdateAvailable = false
