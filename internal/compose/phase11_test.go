@@ -14,6 +14,7 @@ import (
 func TestPullArguments(t *testing.T) {
 	argsFile := fakeDocker(t)
 	stackDir := t.TempDir()
+	writeStackFile(t, stackDir, "compose.yaml", "services:\n  app:\n    image: alpine\n")
 	req := RequestFor(config.Stack{Name: "web", ComposeFile: "compose.yaml"}, stackDir)
 
 	if err := quietExecutor().Pull(context.Background(), req, []string{"app", "worker"}); err != nil {
@@ -34,6 +35,7 @@ func TestPullArguments(t *testing.T) {
 func TestPullWithoutServicesPullsTheProject(t *testing.T) {
 	argsFile := fakeDocker(t)
 	stackDir := t.TempDir()
+	writeStackFile(t, stackDir, "compose.yaml", "services:\n  app:\n    image: alpine\n")
 	req := RequestFor(config.Stack{Name: "web", ComposeFile: "compose.yaml"}, stackDir)
 
 	if err := quietExecutor().Pull(context.Background(), req, nil); err != nil {
@@ -51,6 +53,8 @@ func TestPullWithoutServicesPullsTheProject(t *testing.T) {
 func TestUpOverrideArgumentOrder(t *testing.T) {
 	argsFile := fakeDocker(t)
 	stackDir := t.TempDir()
+	writeStackFile(t, stackDir, "base.yaml", "services:\n  app:\n    image: alpine\n")
+	writeStackFile(t, stackDir, "override.yaml", "services:\n  app:\n    image: alpine\n")
 	req := RequestFor(config.Stack{
 		Name:         "web",
 		ComposeFiles: []string{"base.yaml", "override.yaml"},
@@ -78,6 +82,7 @@ func TestUpOverrideArgumentOrder(t *testing.T) {
 func TestUpOverrideWithoutExtraFiles(t *testing.T) {
 	argsFile := fakeDocker(t)
 	stackDir := t.TempDir()
+	writeStackFile(t, stackDir, "compose.yaml", "services:\n  app:\n    image: alpine\n")
 	req := RequestFor(config.Stack{Name: "web", ComposeFile: "compose.yaml"}, stackDir)
 
 	if err := quietExecutor().UpOverride(context.Background(), req, nil, []string{"app"}); err != nil {
@@ -99,6 +104,7 @@ func TestUpOverrideWithoutExtraFiles(t *testing.T) {
 func TestUpOverrideRelativeExtraFile(t *testing.T) {
 	argsFile := fakeDocker(t)
 	stackDir := t.TempDir()
+	writeStackFile(t, stackDir, "compose.yaml", "services:\n  app:\n    image: alpine\n")
 	req := RequestFor(config.Stack{Name: "web", ComposeFile: "compose.yaml"}, stackDir)
 
 	if err := quietExecutor().UpOverride(context.Background(), req, []string{"rollback.yaml"}, []string{"app"}); err != nil {

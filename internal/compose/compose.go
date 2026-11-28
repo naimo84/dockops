@@ -151,7 +151,7 @@ func (e *Executor) Up(ctx context.Context, stack config.Stack, stackDir, envFile
 	if err != nil {
 		return err
 	}
-	fileArgs, bindCleanup, err := e.bindOverrideArgs(ctx, stack, stackDir, envFile)
+	fileArgs, bindCleanup, err := e.bindOverrideArgs(ctx, RequestFor(stack, stackDir), envFile)
 	if err != nil {
 		return err
 	}
@@ -192,10 +192,11 @@ func bindOverrideTempName(path string) string { return path + ".tmp" }
 // Cleanup removes the generated file again — it must not look like part of
 // the stack on the next pass (the checkout is cleaned, a stale file would
 // confuse the hash and the operator alike).
-func (e *Executor) bindOverrideArgs(ctx context.Context, stack config.Stack, stackDir, envFile string) ([]string, func(), error) {
-	fileArgs := composeFileArgs(stack, stackDir)
+func (e *Executor) bindOverrideArgs(ctx context.Context, req Request, envFile string) ([]string, func(), error) {
+	stackDir := req.StackDir
+	fileArgs := req.fileArgs()
 	cleanup := func() {}
-	files := stack.EffectiveComposeFiles()
+	files := req.ComposeFiles
 	resolved := make([]string, 0, len(files))
 	for _, f := range files {
 		if !filepath.IsAbs(f) {
@@ -214,34 +215,34 @@ func (e *Executor) bindOverrideArgs(ctx context.Context, stack config.Stack, sta
 		roots, err = e.OwnMounts(ctx, name)
 		if err != nil {
 			e.logger.Warn("bind override: cannot read the agent's own mounts; relative bind sources stay container paths",
-				"stack", stack.Name, "error", err.Error())
+				"stack", req.Project, "error", err.Error())
 		}
 	}
 	env, err := EnvLookup(envFile)
 	if err != nil {
-		return nil, cleanup, fmt.Errorf("stack %s: %w", stack.Name, err)
+		return nil, cleanup, fmt.Errorf("stack %s: %w", req.Project, err)
 	}
 	raw, count, err := RewriteRelativeBindsEnv(resolved, stackDir, roots, env)
 	if err != nil {
-		return nil, cleanup, fmt.Errorf("stack %s: %w", stack.Name, err)
+		return nil, cleanup, fmt.Errorf("stack %s: %w", req.Project, err)
 	}
 	if count == 0 {
 		return fileArgs, cleanup, nil
 	}
-	path := filepath.Join(stackDir, fmt.Sprintf(bindOverrideFilePattern, stack.Name))
+	path := filepath.Join(stackDir, fmt.Sprintf(bindOverrideFilePattern, req.Project))
 	tmp := bindOverrideTempName(path)
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return nil, cleanup, fmt.Errorf("stack %s: write bind override: %w", stack.Name, err)
+		return nil, cleanup, fmt.Errorf("stack %s: write bind override: %w", req.Project, err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
-		return nil, cleanup, fmt.Errorf("stack %s: write bind override: %w", stack.Name, err)
+		return nil, cleanup, fmt.Errorf("stack %s: write bind override: %w", req.Project, err)
 	}
 	e.logger.Info("bind override: rewrote relative bind sources to host paths",
-		"stack", stack.Name, "file", path, "sources", count)
+		"stack", req.Project, "file", path, "sources", count)
 	return append(fileArgs, "-f", path), func() {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			e.logger.Warn("bind override: remove failed", "stack", stack.Name, "file", path, "error", err.Error())
+			e.logger.Warn("bind override: remove failed", "stack", req.Project, "file", path, "error", err.Error())
 		}
 	}, nil
 }
@@ -289,9 +290,21 @@ func (e *Executor) Pull(ctx context.Context, req Request, services []string) err
 //     deployment wrote from the same merged environment (env.WriteStackEnv)
 //     and which deliberately outlives a successful deploy.
 func (e *Executor) UpOverride(ctx context.Context, req Request, extraFiles []string, services []string) error {
+	if req.Project == "" {
+		return fmt.Errorf("docker compose up: project name must not be empty")
+	}
+	// The recreate needs the same bind translation as a deploy: without it a
+	// relative source like ./config.yaml is resolved in the daemon's
+	// namespace, where the container-only stack dir does not exist, and the
+	// daemon mounts an empty directory instead (flows, 2026-11-28).
+	fileArgs, bindCleanup, err := e.bindOverrideArgs(ctx, req, filepath.Join(req.StackDir, ".env"))
+	if err != nil {
+		return err
+	}
+	defer bindCleanup()
 	args, err := upSpec{
 		project:       req.Project,
-		fileArgs:      req.fileArgs(),
+		fileArgs:      fileArgs,
 		overrideFiles: extraFiles,
 		stackDir:      req.StackDir,
 		noDeps:        true,
