@@ -546,6 +546,7 @@ Optionen bleibt es `0600`; Tests in `internal/env/phase14_test.go`,
 - Relative Bind-Quellen (Issue #18/#23): Jeder Deploy schreibt ein
   generiertes Override `<stackDir>/dockops-binds-<stack>.yaml` mit absoluten
   **Host**-Pfaden und übergibt es als zusätzliches `-f` nach den Stack-Dateien
+  (auch beim Apply-/Rollback-Recreate `UpOverride`, vor dessen Extra-Dateien)
   (`internal/compose/binds.go`, `Executor.bindOverrideArgs`). Der Daemon
   löst Pfade in seinem eigenen Namespace auf — der Container-Stack-Pfad
   `/var/lib/dockops/repos/…` existiert dort nicht, compose's relative Quelle

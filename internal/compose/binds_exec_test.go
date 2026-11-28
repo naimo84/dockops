@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,6 +52,34 @@ func TestUpPassesBindOverrideAndRemovesIt(t *testing.T) {
 	}
 	if _, err := os.Stat(override); !os.IsNotExist(err) {
 		t.Errorf("bind override still exists after Up (stat err = %v, roots = %v)", err, roots)
+	}
+}
+
+// TestUpOverridePassesBindOverride: the apply/rollback recreate needs the same
+// bind translation as a deploy. Without it ./x.txt resolves in the daemon's
+// namespace and the daemon mounts an empty directory (flows, 2026-11-28).
+func TestUpOverridePassesBindOverride(t *testing.T) {
+	argsFile := fakeDocker(t)
+	stack, stackDir := bindExecStack(t)
+	setDockerStdout(t, `[{"Type":"bind","Source":"/host`+stackDir+`","Destination":"`+stackDir+`"}]`)
+	rollback := filepath.Join(stackDir, "dockops-rollback-s.yaml")
+
+	ex := quietExecutor().WithSelfContainer("agent")
+	if err := ex.UpOverride(context.Background(), RequestFor(stack, stackDir), []string{rollback}, []string{"a"}); err != nil {
+		t.Fatalf("UpOverride() error = %v", err)
+	}
+	override := filepath.Join(stackDir, "dockops-binds-s.yaml")
+	raw, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatalf("read args: %v", err)
+	}
+	got := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	bi, ri := slices.Index(got, override), slices.Index(got, rollback)
+	if bi < 0 || ri < bi {
+		t.Errorf("args = %v, want the bind override before the rollback override", got)
+	}
+	if _, err := os.Stat(override); !os.IsNotExist(err) {
+		t.Errorf("bind override still exists after UpOverride (stat err = %v)", err)
 	}
 }
 
