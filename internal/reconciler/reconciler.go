@@ -1048,6 +1048,7 @@ func (r *Reconciler) deployStack(ctx context.Context, stack config.Stack, vaultS
 		IgnoreServices:     stack.IgnoreServices,
 		UpdatePolicy:       stack.EffectiveUpdatePolicy(),
 		RestartFilesDigest: restartDigest,
+		Images:             recheckImages(r.state, stack.Name),
 	}); err != nil {
 		return fmt.Errorf("stack %s: record state: %w", stack.Name, err)
 	}
@@ -1411,4 +1412,22 @@ func sortedKeys[V any](m map[string]V) []string {
 func regularFileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
+}
+
+// recheckImages carries a stack's image records over a deploy with CheckedAt
+// cleared, so the check right after the deploy stays due. Dropping the
+// records lost ApplyBlockedDigest: a deploy of an apply stack then retried
+// the digest that had just failed its gate and been rolled back (flows,
+// 2026-11-28).
+func recheckImages(store *state.Store, stack string) map[string]state.ImageRecord {
+	prev, ok := store.Get(stack)
+	if !ok || len(prev.Images) == 0 {
+		return nil
+	}
+	out := make(map[string]state.ImageRecord, len(prev.Images))
+	for ref, rec := range prev.Images {
+		rec.CheckedAt = time.Time{}
+		out[ref] = rec
+	}
+	return out
 }

@@ -616,3 +616,43 @@ func indexOfLine(calls []string, fragment string) int {
 	}
 	return -1
 }
+
+// TestPhase11DeployKeepsBlockedDigest: a deploy (new hash) right after a
+// failed apply must not forget the blocked digest. It used to write a fresh
+// state without image records, and the check in the same pass applied the
+// digest that had just been rolled back (flows, 2026-11-28).
+func TestPhase11DeployKeepsBlockedDigest(t *testing.T) {
+	f, resolver, rec := applyFixture(t, applyStackYAML)
+	f.compose.psFn = func(call int) []compose.Container {
+		if call == 1 {
+			return gateContainers("unhealthy")
+		}
+		return gateContainers("healthy")
+	}
+	r := f.phase11Reconciler(f.compose, resolver, rec)
+	if err := r.Reconcile(context.Background()); err != nil {
+		t.Fatalf("Reconcile() error = %v", err)
+	}
+	if got := applyRecord(t, f, applyImage); got.ApplyBlockedDigest != "sha256:new" {
+		t.Fatalf("ApplyBlockedDigest = %q, want the failed digest", got.ApplyBlockedDigest)
+	}
+
+	// New compose content = new hash = a regular deploy in the next pass.
+	writeFile(t, filepath.Join(f.workDir, "host", "web", "compose.yaml"),
+		"services:\n  app:\n    image: nginx:latest\n    restart: always\n")
+	f.compose.ups = nil
+	f.compose.pulls = nil
+	f.compose.upOverrides = nil
+	if err := r.Reconcile(context.Background()); err != nil {
+		t.Fatalf("second Reconcile() error = %v", err)
+	}
+	if len(f.compose.ups) != 1 {
+		t.Fatalf("ups = %+v, want the redeploy", f.compose.ups)
+	}
+	if len(f.compose.pulls) != 0 || len(f.compose.upOverrides) != 0 {
+		t.Errorf("pulls = %+v, UpOverride = %+v, want no retry of the blocked digest", f.compose.pulls, f.compose.upOverrides)
+	}
+	if got := applyRecord(t, f, applyImage); got.ApplyBlockedDigest != "sha256:new" || got.CheckedAt.IsZero() {
+		t.Errorf("record after deploy = %+v, want the block kept and a fresh check", got)
+	}
+}
