@@ -1401,7 +1401,9 @@ anderen Modi.
 
   Unbekannte Stack-Namen lehnen den ganzen Request mit **400** ab (dann
   wird nichts neu gestartet), eine falsche Methode mit **405**, fehlende
-  Authentifizierung mit **401**.
+  Authentifizierung mit **401**. Unbekannte Felder im Body ergeben ebenfalls
+  **400** (auch bei `/pull`) — ein wiederholt eingespielter, gültig signierter
+  Webhook-Payload darf nicht als „alle Stacks“ gelten.
 
 - `POST /pull` — Image-Update-Check **jetzt** statt erst nach
   `global.update_check_interval`. Der Endpunkt merkt die Stacks nur vor und

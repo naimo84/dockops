@@ -140,7 +140,11 @@ func parseRestartRequest(body []byte) (restartRequest, error) {
 		return restartRequest{}, nil
 	}
 	var req restartRequest
-	if err := json.Unmarshal(body, &req); err != nil {
+	// Unknown fields are rejected: a replayed, validly signed hoster delivery
+	// (push payload) would otherwise parse as an empty selection = all stacks.
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
 		return restartRequest{}, errors.New(`invalid request body: expected {"stacks":["name", ...]}`)
 	}
 	for _, name := range req.Stacks {

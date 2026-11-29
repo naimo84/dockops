@@ -270,10 +270,11 @@ func TestRestartNotConfigured(t *testing.T) {
 
 func TestRestartInvalidBody(t *testing.T) {
 	bodies := map[string][]byte{
-		"not JSON":   []byte("restart please"),
-		"wrong type": []byte(`{"stacks":"web"}`),
-		"empty name": []byte(`{"stacks":[""]}`),
-		"blank name": []byte(`{"stacks":["  "]}`),
+		"not JSON":      []byte("restart please"),
+		"wrong type":    []byte(`{"stacks":"web"}`),
+		"empty name":    []byte(`{"stacks":[""]}`),
+		"blank name":    []byte(`{"stacks":["  "]}`),
+		"unknown field": []byte(`{"ref":"refs/heads/main"}`),
 	}
 	for name, body := range bodies {
 		t.Run(name, func(t *testing.T) {
@@ -343,5 +344,21 @@ func TestRestartDisabledWithoutCredentials(t *testing.T) {
 	}
 	if len(stub.calls) != 0 {
 		t.Errorf("restart calls = %v, want none", stub.calls)
+	}
+}
+
+// A validly signed hoster delivery replayed against /restart must not parse
+// as an empty selection (= every stack).
+func TestRestartRejectsReplayedPushDelivery(t *testing.T) {
+	const secret = "s3cr3t"
+	body := []byte(`{"ref":"refs/heads/main","before":"abc","after":"def","commits":[]}`)
+	stub := &restartStub{}
+	h := newRestartHandler(secret, stub)
+	rec := do(h, http.MethodPost, "/restart", body, map[string]string{githubSignatureHeader: githubSig(secret, body)})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("replayed push delivery status = %d, want 400", rec.Code)
+	}
+	if len(stub.calls) != 0 {
+		t.Errorf("restart called for a replayed push delivery (%v)", stub.calls)
 	}
 }

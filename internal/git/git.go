@@ -174,7 +174,9 @@ func (m *Manager) EnsureRepoAt(path, url, branch string) (string, error) {
 		if _, err := m.runGit(path, "fetch", "origin", branch); err != nil {
 			return "", err
 		}
-		if _, err := m.runGit(path, "reset", "--hard", "origin/"+branch); err != nil {
+		// FETCH_HEAD, not origin/<branch>: a --single-branch clone never gets
+		// a ref for another branch, so a branch switch would fail every pass.
+		if _, err := m.runGit(path, "reset", "--hard", "FETCH_HEAD"); err != nil {
 			return "", err
 		}
 		if _, err := m.runGit(path, "clean", "-fd"); err != nil {
