@@ -473,3 +473,25 @@ func TestRunGitHasADeadline(t *testing.T) {
 		t.Errorf("hung git took %s, want the deadline to end it promptly", elapsed)
 	}
 }
+
+// A single-branch clone has no origin/<other> ref; switching the configured
+// branch must still update the checkout.
+func TestEnsureRepoUpdateAfterBranchSwitch(t *testing.T) {
+	origin := newOrigin(t, "main", map[string]string{"stack.yaml": "name: base\n"})
+	m, _ := newManager(t)
+	if _, err := m.EnsureRepo("infra", origin, "main"); err != nil {
+		t.Fatalf("EnsureRepo(main) error = %v", err)
+	}
+
+	runGit(t, origin, "checkout", "-b", "release")
+	writeFile(t, filepath.Join(origin, "stack.yaml"), "name: release-stack\n")
+	commitAll(t, origin, "release state")
+
+	path, err := m.EnsureRepo("infra", origin, "release")
+	if err != nil {
+		t.Fatalf("EnsureRepo(release) after branch switch error = %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(path, "stack.yaml")); string(got) != "name: release-stack\n" {
+		t.Errorf("stack.yaml = %q, want release content", got)
+	}
+}
