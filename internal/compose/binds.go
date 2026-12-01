@@ -116,16 +116,17 @@ func RewriteRelativeBindsEnv(files []string, stackDir string, roots []BindRoot, 
 		return nil, 0, err
 	}
 
-	targets := make([]string, 0, len(effective))
-	for target := range effective {
-		targets = append(targets, target)
+	keys := make([]string, 0, len(effective))
+	for key := range effective {
+		keys = append(keys, key)
 	}
-	sort.Strings(targets)
+	sort.Strings(keys)
 
 	doc := bindDocument{Services: map[string]bindService{}}
 	rewritten := 0
-	for _, target := range targets {
-		entry := effective[target]
+	for _, key := range keys {
+		entry := effective[key]
+		target := entry.target
 		if entry.source == "" || filepath.IsAbs(entry.source) {
 			continue
 		}
@@ -209,7 +210,7 @@ func (e bindEntry) mergeOver(prev bindEntry) bindEntry {
 }
 
 // readBindEntries returns the bind entries of one compose file keyed by
-// target. Named volumes (no path separator before the target) hold no host
+// service and target (bindKey). Named volumes (no path separator before the target) hold no host
 // path and are skipped — they are portable by construction and the whole
 // point of them.
 func readBindEntries(path string, env Lookup) (map[string]bindEntry, error) {
@@ -238,10 +239,19 @@ func readBindEntries(path string, env Lookup) (map[string]bindEntry, error) {
 			if !ok {
 				continue
 			}
-			entries[entry.target] = entry
+			entries[bindKey(entry)] = entry
 		}
 	}
 	return entries, nil
+}
+
+// bindKey identifies one volume line: compose merges volumes per service by
+// target, so two services mounting the same target are two entries. Keyed by
+// target alone, one of them was silently dropped from the override (random
+// map order) and kept its unrewritten container-namespace path — netbox-worker
+// and authentik-server saw empty directories (2026-12-01).
+func bindKey(e bindEntry) string {
+	return e.service + "\x00" + e.target
 }
 
 // effectiveBindEntries merges the bind entries of all compose files in -f
@@ -259,11 +269,11 @@ func effectiveBindEntries(files []string, stackDir string, env Lookup) (map[stri
 		if err != nil {
 			return nil, err
 		}
-		for target, entry := range entries {
-			if prev, ok := effective[target]; ok {
-				entry.mergeOver(prev)
+		for key, entry := range entries {
+			if prev, ok := effective[key]; ok {
+				entry = entry.mergeOver(prev)
 			}
-			effective[target] = entry
+			effective[key] = entry
 		}
 	}
 	return effective, nil
@@ -467,7 +477,8 @@ func NonPortableBindsEnv(files []string, stackDir string, roots []BindRoot, env 
 		return nil, err
 	}
 	var findings []string
-	for target, entry := range effective {
+	for _, entry := range effective {
+		target := entry.target
 		if entry.source == "" || !filepath.IsAbs(entry.source) {
 			continue
 		}
