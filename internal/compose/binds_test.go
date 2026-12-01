@@ -188,6 +188,45 @@ services:
 	}
 }
 
+// TestRewriteRelativeBindsSharedTargetAcrossServices is the netbox/authentik
+// repro (2026-12-01): two services mount the same relative source at the same
+// target. Both must be rewritten; keyed by target alone one service kept the
+// container-namespace path and got an empty directory.
+func TestRewriteRelativeBindsSharedTargetAcrossServices(t *testing.T) {
+	dir := t.TempDir()
+	file := writeStackFile(t, dir, "compose.yaml", `
+services:
+  netbox:
+    image: netbox
+    volumes:
+      - ./configuration:/etc/netbox/config:z,ro
+  netbox-worker:
+    image: netbox
+    volumes:
+      - ./configuration:/etc/netbox/config:z,ro
+`)
+	roots := []BindRoot{{Container: "/var/lib/dockops/repos/host", Host: "/home/docker/apps"}}
+	for i := 0; i < 20; i++ { // map order is random: one lucky run proves nothing
+		raw, count, err := RewriteRelativeBinds([]string{file}, "/var/lib/dockops/repos/host/netbox", roots)
+		if err != nil {
+			t.Fatalf("RewriteRelativeBinds() error = %v", err)
+		}
+		if count != 2 {
+			t.Fatalf("count = %d, want 2 (one per service)", count)
+		}
+		var doc bindDocument
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("unmarshal override: %v", err)
+		}
+		want := []string{"/home/docker/apps/netbox/configuration:/etc/netbox/config:z,ro"}
+		for _, svc := range []string{"netbox", "netbox-worker"} {
+			if got := doc.Services[svc].Volumes; !reflect.DeepEqual(got, want) {
+				t.Fatalf("service %s volumes = %v, want %v", svc, got, want)
+			}
+		}
+	}
+}
+
 // TestRewriteRelativeBindsLongSyntax: the long mapping form is resolved too,
 // so a stack does not have to know which syntax dockops understands.
 func TestRewriteRelativeBindsLongSyntax(t *testing.T) {
