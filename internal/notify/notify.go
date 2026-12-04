@@ -190,7 +190,7 @@ func (n *notifier) deliver(ctx context.Context, ch *channel, ev Event, text stri
 	n.logger.Debug("notification delivered", "type", ch.cfg.Type, "host", ch.host, "kind", ev.Kind, "stack", ev.Stack)
 }
 
-// renderText is the plain-text form shared by ntfy, telegram, discord and
+// renderText is the plain-text form shared by ntfy, discord and
 // slack: "[<kind>] <stack>: <err>", without the stack part for repo_failed.
 func renderText(ev Event) string {
 	if ev.Stack == "" {

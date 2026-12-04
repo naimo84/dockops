@@ -210,19 +210,33 @@ func TestNotifyTelegram(t *testing.T) {
 	if want := "/bot123:abc/sendMessage"; got.path != want {
 		t.Errorf("path = %s, want %s", got.path, want)
 	}
-	var payload map[string]string
+	var payload map[string]any
 	if err := json.Unmarshal(got.body, &payload); err != nil {
 		t.Fatalf("decode payload %q: %v", got.body, err)
 	}
 	if payload["chat_id"] != "42" {
-		t.Errorf("chat_id = %q, want 42", payload["chat_id"])
+		t.Errorf("chat_id = %v, want 42", payload["chat_id"])
 	}
-	if want := "[deploy_failed] web: boom"; payload["text"] != want {
-		t.Errorf("text = %q, want %q", payload["text"], want)
+	if payload["parse_mode"] != "HTML" {
+		t.Errorf("parse_mode = %v, want HTML", payload["parse_mode"])
 	}
-	// No parse_mode: plain text avoids the Markdown/HTML escaping mess.
-	if _, ok := payload["parse_mode"]; ok {
-		t.Errorf("payload sets parse_mode: %v", payload)
+	text, _ := payload["text"].(string)
+	for _, want := range []string{"🔴 <b>deploy failed</b>", "Stack: <code>web</code>", "<pre>boom</pre>"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("text = %q, want it to contain %q", text, want)
+		}
+	}
+}
+
+func TestRenderTelegramEscapesAndFits(t *testing.T) {
+	got := renderTelegram(Event{Kind: "repo_failed", Remote: "a<b", Err: "x<&>"}, "h")
+	want := "🔴 <b>repo failed</b>\nHost: <code>h</code>\nRemote: <code>a&lt;b</code>\n<pre>x&lt;&amp;&gt;</pre>"
+	if got != want {
+		t.Errorf("renderTelegram() = %q, want %q", got, want)
+	}
+	long := renderTelegram(Event{Kind: "deploy_failed", Stack: "web", Err: strings.Repeat("<", 2000)}, "h")
+	if n := utf8.RuneCountInString(long); n > maxMessageLength || !strings.HasSuffix(long, "…</pre>") {
+		t.Errorf("long message: %d characters, suffix %q", n, long[len(long)-12:])
 	}
 }
 
@@ -422,26 +436,6 @@ func TestNotifyTruncatesErrorTo2000Characters(t *testing.T) {
 	}
 	if !utf8.ValidString(payload.Error) {
 		t.Errorf("truncated error is not valid UTF-8")
-	}
-}
-
-func TestTelegramTruncatesTextTo4000Characters(t *testing.T) {
-	rec := newRecorder(t)
-	old := telegramAPIBase
-	telegramAPIBase = rec.server.URL
-	t.Cleanup(func() { telegramAPIBase = old })
-
-	ch := newChannel(config.NotificationDestination{Type: "telegram", Token: "t", ChatID: "1"})
-	text := strings.Repeat("x", 9000)
-	if err := ch.send(context.Background(), &http.Client{}, Event{Kind: "deploy_failed"}, text, ""); err != nil {
-		t.Fatalf("send() error = %v", err)
-	}
-	var payload map[string]string
-	if err := json.Unmarshal(rec.last(t).body, &payload); err != nil {
-		t.Fatalf("decode payload: %v", err)
-	}
-	if got := utf8.RuneCountInString(payload["text"]); got != maxMessageLength {
-		t.Errorf("telegram text length = %d characters, want %d", got, maxMessageLength)
 	}
 }
 

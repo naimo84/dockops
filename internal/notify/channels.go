@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/local/dockops/internal/config"
 )
@@ -59,7 +61,7 @@ func (c *channel) send(ctx context.Context, client *http.Client, ev Event, text,
 	case "ntfy":
 		return c.sendNtfy(ctx, client, ev, text)
 	case "telegram":
-		return c.sendTelegram(ctx, client, text)
+		return c.sendTelegram(ctx, client, renderTelegram(ev, host))
 	case "discord":
 		return c.sendJSON(ctx, client, c.cfg.WebhookURL, map[string]string{"content": text})
 	case "slack":
@@ -131,19 +133,49 @@ func notificationTitle(ev Event) string {
 	return title
 }
 
-// sendTelegram posts chat_id and text to the Bot API. parse_mode is
-// deliberately not set: Markdown/HTML escaping is a support case the plain
-// text form avoids.
+// sendTelegram posts chat_id and the HTML-formatted text to the Bot API.
 func (c *channel) sendTelegram(ctx context.Context, client *http.Client, text string) error {
 	endpoint := telegramAPIBase + "/bot" + c.cfg.Token + "/sendMessage"
-	body, err := json.Marshal(map[string]string{
-		"chat_id": c.cfg.ChatID,
-		"text":    truncate(text, maxMessageLength),
+	body, err := json.Marshal(map[string]any{
+		"chat_id":                  c.cfg.ChatID,
+		"text":                     text,
+		"parse_mode":               "HTML",
+		"disable_web_page_preview": true,
 	})
 	if err != nil {
 		return fmt.Errorf("encode payload: %w", err)
 	}
 	return post(ctx, client, endpoint, map[string]string{"Content-Type": "application/json"}, body)
+}
+
+// renderTelegram formats an event as Telegram HTML: icon + bold title, the
+// context lines, and the error in a <pre> block. Every value is escaped; the
+// error is cut so the whole message stays under maxMessageLength.
+func renderTelegram(ev Event, host string) string {
+	icon := "🔴"
+	if ev.Kind == "update_available" {
+		icon = "🆕"
+	}
+	var b strings.Builder
+	b.WriteString(icon + " <b>" + html.EscapeString(strings.ReplaceAll(ev.Kind, "_", " ")) + "</b>")
+	for _, f := range [][2]string{{"Host", host}, {"Stack", ev.Stack}, {"Remote", ev.Remote}, {"Stage", ev.Stage}} {
+		if f[1] != "" {
+			b.WriteString("\n" + f[0] + ": <code>" + html.EscapeString(f[1]) + "</code>")
+		}
+	}
+	head := b.String()
+	if ev.Err == "" {
+		return head
+	}
+	budget := maxMessageLength - utf8.RuneCountInString(head) - len("\n<pre></pre>")
+	errText := []rune(ev.Err)
+	esc := html.EscapeString(ev.Err)
+	// Escaping can grow the text; drop runes until it fits (rare, ≤2000 chars).
+	for utf8.RuneCountInString(esc) > budget && len(errText) > 0 {
+		errText = errText[:len(errText)*9/10]
+		esc = html.EscapeString(string(errText)) + "…"
+	}
+	return head + "\n<pre>" + esc + "</pre>"
 }
 
 // sendJSON posts a single-field JSON body (discord content, slack text).
