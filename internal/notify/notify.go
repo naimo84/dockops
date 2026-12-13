@@ -131,6 +131,14 @@ func (n *notifier) Notify(ctx context.Context, ev Event) {
 		ev.At = n.clock()
 	}
 	ev.Err = truncate(ev.Err, maxErrorLength)
+	// Checked before the dedupe so a muted event does not use up the
+	// window: a failure that outlasts maintenance alarms on the next pass.
+	for _, w := range n.cfg.Maintenance {
+		if w.Active(ev.At) {
+			n.logger.Info("notification suppressed: maintenance window", "kind", ev.Kind, "stack", ev.Stack, "error", ev.Err)
+			return
+		}
+	}
 	if !n.allow(ev.Kind, ev.Stack) {
 		n.logger.Debug("notification within dedupe window; suppressed", "kind", ev.Kind, "stack", ev.Stack)
 		return

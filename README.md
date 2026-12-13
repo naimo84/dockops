@@ -712,6 +712,11 @@ notifications:
   on: [deploy_failed, prune_failed, repo_failed, update_failed]  # default
   repeat_after: 1h         # Dedupe-Fenster je (kind, stack); default 1h
   timeout: 10s             # pro Destination; default 10s
+  maintenance:             # optional: wiederkehrende stille Fenster
+    - every: [sunday]      # Wochentage; leer = täglich
+      start: "06:00"       # HH:MM
+      duration: 2h30m      # max. 24h, darf über Mitternacht gehen
+      timezone: UTC        # IANA-Name; leer = UTC
   destinations:
     - type: webhook
       url: https://example.invalid/hook
@@ -754,6 +759,19 @@ erfolgreichen Deploy (Recovery) ist der Schlüssel gelöscht — der nächste
 Fehler meldet sich sofort wieder. Das Fenster liegt **in-memory**: ein
 Neustart des Agents vergisst es und wiederholt höchstens eine Meldung
 (bewusst, statt eine zweite State-Datei zu pflegen).
+
+### Wartungsfenster (`maintenance`)
+
+Geplante Arbeiten, die Hosts oder DNS kurz wegnehmen (z. B. die
+sonntäglichen OS-Update-Wellen), sollen nicht alarmieren. Liegt ein Ereignis
+in einem Fenster aus `maintenance`, wird es nicht gesendet, sondern als INFO
+`notification suppressed: maintenance window` geloggt. Das Fenster
+verbraucht das Dedupe **nicht**: Hält ein Fehler über das Fenster hinaus an,
+meldet ihn der erste Pass danach. Aufbau wie Gatus' `maintenance`-Block,
+damit beide Fenster nebeneinander gepflegt werden können. Ungültige Felder
+(Uhrzeit, Dauer > 24h, Zeitzone, Wochentag) sind Ladefehler. Die
+Zeitzonen-Datenbank ist ins Binary eingebettet (`time/tzdata`), das
+Alpine-Image braucht kein tzdata.
 
 ### `${VAR}`-Expansion
 

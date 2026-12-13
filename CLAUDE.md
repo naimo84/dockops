@@ -344,7 +344,10 @@ Optionen bleibt es `0600`; Tests in `internal/env/phase14_test.go`,
   `telegram` (Bot-API, Text auf 4000 Zeichen, kein `parse_mode`),
   `discord`/`slack` (`content`/`text`); per-Destination-Timeout, Kürzung des
   Fehlertexts auf 2000 Zeichen, In-Memory-Dedupe pro `(kind, stack)` mit
-  `repeat_after`, `Recovery` löscht den Key, Fehler nur als WARN (Typ + Host)
+  `repeat_after`, `Recovery` löscht den Key, Fehler nur als WARN (Typ + Host);
+  `notifications.maintenance[]` (`every`/`start`/`duration` ≤ 24h/`timezone`,
+  `config.MaintenanceWindow.Active`) unterdrückt Events vor dem Dedupe (INFO-Log),
+  `cmd/dockops` bettet `time/tzdata` ein
 - `internal/notify/notify_test.go` — Phase-9-Sendertests: `httptest` je Kanal
   (Methode/Pfad/Header/Body), Timeout blockiert die Folgekanäle nicht, Dedupe
   mit injizierter Clock, Recovery, `on`-Filter, Kürzung, keine Secrets im Log
