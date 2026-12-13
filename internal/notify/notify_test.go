@@ -501,3 +501,34 @@ func TestNotifyTelegramLogHidesTokenOnTimeout(t *testing.T) {
 		t.Errorf("log %q leaks the bot token", log)
 	}
 }
+
+// TestNotifyMaintenanceWindowMutes keeps alarms quiet during a scheduled
+// window and makes sure the muted event does not use up the dedupe window.
+func TestNotifyMaintenanceWindowMutes(t *testing.T) {
+	rec := newRecorder(t)
+	now := time.Date(2026, 12, 13, 7, 8, 0, 0, time.UTC) // a Sunday
+	clock := func() time.Time { return now }
+	n := New(config.Notifications{
+		Enabled:     true,
+		On:          []string{config.NotificationRepoFailed},
+		RepeatAfter: config.Duration(time.Hour),
+		Timeout:     config.Duration(time.Second),
+		Destinations: []config.NotificationDestination{
+			{Type: "webhook", URL: rec.server.URL},
+		},
+		Maintenance: []config.MaintenanceWindow{
+			{Every: []string{"sunday"}, Start: "06:00", Duration: config.Duration(150 * time.Minute)},
+		},
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)), clock)
+
+	ev := Event{Kind: "repo_failed", Err: "Could not resolve hostname"}
+	n.Notify(context.Background(), ev)
+	if got := rec.count(); got != 0 {
+		t.Fatalf("requests inside maintenance = %d, want 0", got)
+	}
+	now = time.Date(2026, 12, 13, 8, 30, 0, 0, time.UTC) // window over
+	n.Notify(context.Background(), ev)
+	if got := rec.count(); got != 1 {
+		t.Fatalf("requests after maintenance = %d, want 1", got)
+	}
+}

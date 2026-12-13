@@ -874,6 +874,7 @@ type notificationsYAML struct {
 	RepeatAfter  Duration                  `yaml:"repeat_after"`
 	Timeout      Duration                  `yaml:"timeout"`
 	Destinations []NotificationDestination `yaml:"destinations"`
+	Maintenance  []MaintenanceWindow       `yaml:"maintenance"`
 }
 
 // buildNotifications turns the decoded notifications block into its
@@ -900,6 +901,7 @@ func buildNotifications(doc notificationsYAML, file string) (*Notifications, err
 		RepeatAfter:  Duration(defaultNotificationRepeatAfter),
 		Timeout:      Duration(defaultNotificationTimeout),
 		Destinations: doc.Destinations,
+		Maintenance:  doc.Maintenance,
 	}
 	if doc.Enabled != nil {
 		n.Enabled = *doc.Enabled
@@ -1099,12 +1101,43 @@ func validateNotifications(n *Notifications, file string) error {
 	if n.Timeout <= 0 {
 		return fmt.Errorf("%s: notifications.timeout: must be positive (e.g. 10s)", file)
 	}
+	for i, w := range n.Maintenance {
+		if err := validateMaintenanceWindow(w, file, i); err != nil {
+			return err
+		}
+	}
 	if len(n.Destinations) == 0 {
 		return fmt.Errorf("%s: notifications.destinations: at least one destination is required (remove the notifications block to disable notifications)", file)
 	}
 	for i, d := range n.Destinations {
 		if err := validateDestination(d, file, i); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// validateMaintenanceWindow checks one notifications.maintenance entry. The
+// duration is capped at 24h so MaintenanceWindow.Active only has to look at
+// today's and yesterday's start.
+func validateMaintenanceWindow(w MaintenanceWindow, file string, index int) error {
+	field := fmt.Sprintf("notifications.maintenance[%d]", index)
+	if _, err := time.Parse("15:04", w.Start); err != nil {
+		return fmt.Errorf("%s: %s.start: %q is not a time like \"06:00\"", file, field, w.Start)
+	}
+	if w.Duration <= 0 || time.Duration(w.Duration) > 24*time.Hour {
+		return fmt.Errorf("%s: %s.duration: must be between 1s and 24h", file, field)
+	}
+	if _, err := time.LoadLocation(w.Timezone); err != nil {
+		return fmt.Errorf("%s: %s.timezone: unknown timezone %q", file, field, w.Timezone)
+	}
+	for j, day := range w.Every {
+		valid := false
+		for d := time.Sunday; d <= time.Saturday; d++ {
+			valid = valid || strings.EqualFold(day, d.String())
+		}
+		if !valid {
+			return fmt.Errorf("%s: %s.every[%d]: unknown weekday %q (sunday ... saturday)", file, field, j, day)
 		}
 	}
 	return nil

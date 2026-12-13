@@ -24,6 +24,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	// The alpine image has no tzdata; notifications.maintenance[].timezone
+	// needs the zone database to load.
+	_ "time/tzdata"
 
 	"github.com/local/dockops/internal/compose"
 	"github.com/local/dockops/internal/config"

@@ -6,6 +6,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -77,6 +78,57 @@ type Notifications struct {
 	Timeout Duration `yaml:"timeout"`
 	// Destinations are the delivery channels, tried one after the other.
 	Destinations []NotificationDestination `yaml:"destinations"`
+	// Maintenance mutes notifications during recurring windows, e.g. the
+	// scheduled OS-update runs that reboot the DNS servers.
+	Maintenance []MaintenanceWindow `yaml:"maintenance"`
+}
+
+// MaintenanceWindow is one recurring slot without notifications, in the
+// shape of Gatus' maintenance block. The loader validates every field.
+type MaintenanceWindow struct {
+	// Every lists weekday names (sunday, monday, ...); empty means daily.
+	Every []string `yaml:"every"`
+	// Start is the local start time as "HH:MM".
+	Start string `yaml:"start"`
+	// Duration is the window length, at most 24h.
+	Duration Duration `yaml:"duration"`
+	// Timezone is an IANA name; empty means UTC.
+	Timezone string `yaml:"timezone"`
+}
+
+// Active reports whether t falls into the window. Fields that do not parse
+// (only possible for hand-built configs) make the window inactive.
+func (w MaintenanceWindow) Active(t time.Time) bool {
+	loc, err := time.LoadLocation(w.Timezone) // "" is UTC
+	if err != nil {
+		return false
+	}
+	start, err := time.Parse("15:04", w.Start)
+	if err != nil {
+		return false
+	}
+	t = t.In(loc)
+	// Duration is capped at 24h, so a window that crosses midnight can only
+	// have started today or yesterday.
+	for _, day := range []time.Time{t, t.AddDate(0, 0, -1)} {
+		s := time.Date(day.Year(), day.Month(), day.Day(), start.Hour(), start.Minute(), 0, 0, loc)
+		if w.onDay(s.Weekday()) && !t.Before(s) && t.Before(s.Add(time.Duration(w.Duration))) {
+			return true
+		}
+	}
+	return false
+}
+
+func (w MaintenanceWindow) onDay(d time.Weekday) bool {
+	if len(w.Every) == 0 {
+		return true
+	}
+	for _, name := range w.Every {
+		if strings.EqualFold(name, d.String()) {
+			return true
+		}
+	}
+	return false
 }
 
 // NotificationDestination is one delivery channel. Only the fields that
