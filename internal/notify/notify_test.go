@@ -510,7 +510,7 @@ func TestNotifyMaintenanceWindowMutes(t *testing.T) {
 	clock := func() time.Time { return now }
 	n := New(config.Notifications{
 		Enabled:     true,
-		On:          []string{config.NotificationRepoFailed},
+		On:          []string{config.NotificationRepoFailed, config.NotificationUpdateFailed},
 		RepeatAfter: config.Duration(time.Hour),
 		Timeout:     config.Duration(time.Second),
 		Destinations: []config.NotificationDestination{
@@ -526,9 +526,15 @@ func TestNotifyMaintenanceWindowMutes(t *testing.T) {
 	if got := rec.count(); got != 0 {
 		t.Fatalf("requests inside maintenance = %d, want 0", got)
 	}
+	// update_failed fires once per attempt and blocks the digest: it must
+	// get through even inside the window, or nobody hears about it.
+	n.Notify(context.Background(), Event{Kind: "update_failed", Stack: "web", Stage: "rollback", Err: "boom"})
+	if got := rec.count(); got != 1 {
+		t.Fatalf("requests after update_failed inside maintenance = %d, want 1", got)
+	}
 	now = time.Date(2026, 12, 13, 8, 30, 0, 0, time.UTC) // window over
 	n.Notify(context.Background(), ev)
-	if got := rec.count(); got != 1 {
-		t.Fatalf("requests after maintenance = %d, want 1", got)
+	if got := rec.count(); got != 2 {
+		t.Fatalf("requests after maintenance = %d, want 2", got)
 	}
 }

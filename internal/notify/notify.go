@@ -131,10 +131,13 @@ func (n *notifier) Notify(ctx context.Context, ev Event) {
 		ev.At = n.clock()
 	}
 	ev.Err = truncate(ev.Err, maxErrorLength)
-	// Checked before the dedupe so a muted event does not use up the
-	// window: a failure that outlasts maintenance alarms on the next pass.
+	// Only kinds that are reported again on every failing pass are muted:
+	// a failure that outlasts the window alarms on the next pass. The
+	// update_* kinds fire once per digest or attempt (a failed apply even
+	// blocks its digest), so muting them would lose them for good.
+	// Checked before the dedupe so a muted event does not use up the window.
 	for _, w := range n.cfg.Maintenance {
-		if w.Active(ev.At) {
+		if repeats(ev.Kind) && w.Active(ev.At) {
 			n.logger.Info("notification suppressed: maintenance window", "kind", ev.Kind, "stack", ev.Stack, "error", ev.Err)
 			return
 		}
@@ -147,6 +150,16 @@ func (n *notifier) Notify(ctx context.Context, ev Event) {
 	for _, ch := range n.channels {
 		n.deliver(ctx, ch, ev, text)
 	}
+}
+
+// repeats reports whether the reconciler sends kind again on every pass the
+// failure lasts, which is what makes it safe to mute in a maintenance window.
+func repeats(kind string) bool {
+	switch kind {
+	case config.NotificationRepoFailed, config.NotificationDeployFailed, config.NotificationPruneFailed:
+		return true
+	}
+	return false
 }
 
 // Recovery implements Notifier.

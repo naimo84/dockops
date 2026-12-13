@@ -765,8 +765,11 @@ Neustart des Agents vergisst es und wiederholt höchstens eine Meldung
 Geplante Arbeiten, die Hosts oder DNS kurz wegnehmen (z. B. die
 sonntäglichen OS-Update-Wellen), sollen nicht alarmieren. Liegt ein Ereignis
 in einem Fenster aus `maintenance`, wird es nicht gesendet, sondern als INFO
-`notification suppressed: maintenance window` geloggt. Das Fenster
-verbraucht das Dedupe **nicht**: Hält ein Fehler über das Fenster hinaus an,
+`notification suppressed: maintenance window` geloggt. Stumm geschaltet werden nur `repo_failed`, `deploy_failed` und
+`prune_failed`, die jeder fehlschlagende Pass erneut meldet. Die
+`update_*`-Ereignisse kommen nur einmal pro Digest bzw. Versuch (ein
+gescheitertes Apply sperrt den Digest) und gehen deshalb immer raus. Das
+Fenster verbraucht das Dedupe **nicht**: Hält ein Fehler über das Fenster hinaus an,
 meldet ihn der erste Pass danach. Aufbau wie Gatus' `maintenance`-Block,
 damit beide Fenster nebeneinander gepflegt werden können. Ungültige Felder
 (Uhrzeit, Dauer > 24h, Zeitzone, Wochentag) sind Ladefehler. Die
